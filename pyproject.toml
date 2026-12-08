@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quishguard"
+version = "1.0.0"
+description = "Offline QR-code phishing (quishing) detection SDK for payment apps"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "lightgbm>=4.3",
+    "tldextract>=5.1",
+]
+
+[project.optional-dependencies]
+train = ["scikit-learn>=1.4", "scipy>=1.13", "pyarrow>=15", "requests>=2.31"]
+decode = ["opencv-python-headless>=4.9", "qrcode[pil]>=7.4"]
+tier2 = ["sentence-transformers>=3.0", "huggingface-hub>=0.23", "torch>=2.2"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "pandas-stubs"]
+
+[tool.setuptools.packages.find]
+include = ["quishguard*"]
+
+[tool.setuptools.package-data]
+quishguard = ["models/*.json", "models/*.txt"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["quishguard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
