@@ -18,6 +18,13 @@ data/*
 # Tier-2 encoder caches
 *.npy
 
+# Datasets saved outside data/ by mistake (models are .txt/.json, so not affected).
+# Small test fixtures in these formats: whitelist them explicitly below this block,
+# e.g. !tests/fixtures/*.csv. Do not remove these rules.
+*.csv
+*.parquet
+*.xlsx
+
 # OS / editors
 .DS_Store
 Thumbs.db

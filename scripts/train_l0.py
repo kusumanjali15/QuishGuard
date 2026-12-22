@@ -34,9 +34,9 @@ from common import (
     MODELS,
     RESULTS,
     TW_LOGIN,
-    TW_SCAM,
     elapsed,
     load_dataset,
+    load_tw_test,
     load_url_set,
     make_logger,
     with_features,
@@ -59,6 +59,45 @@ from quishguard.model.stage1 import (
 
 log = make_logger("train")
 FPRS = {"suspicious": 0.01, "malicious": 0.001}
+
+
+def print_balance(df: pd.DataFrame) -> None:
+    """Class balance per source and share of path-bearing URLs per class, before training."""
+    t = (
+        df.groupby(["source", "label"])
+        .agg(
+            rows=("url", "size"),
+            share_with_path=("has_path", "mean"),
+            domains=("registered_domain", "nunique"),
+        )
+        .reset_index()
+    )
+    t["share_with_path"] = t["share_with_path"].round(3)
+    log.info(f"class balance per source (label 1 = phishing):\n{t.to_string(index=False)}")
+    c = df.groupby("label").agg(rows=("url", "size"), share_with_path=("has_path", "mean"))
+    log.info(f"per class: {c.round(3).to_dict(orient='index')}")
+
+
+def leak_checks(pool: pd.DataFrame, hold: pd.DataFrame) -> None:
+    """Fail if a registered domain sits in two CV folds; report holdout / Taiwan overlap."""
+    per_dom = pool.groupby("registered_domain")["fold"].nunique()
+    if int(per_dom.max()) > 1:
+        raise SystemExit(f"LEAK: {int((per_dom > 1).sum())} domains are in more than one fold")
+    log.info(f"leak check: {len(per_dom):,} domains, each in exactly one fold")
+    pool_doms = set(pool["registered_domain"])
+    log.info(
+        f"Mendeley holdout domains also in the pool: "
+        f"{len(set(hold['registered_domain']) & pool_doms):,} of "
+        f"{hold['registered_domain'].nunique():,}"
+    )
+    tw = load_tw_test()
+    if len(tw):
+        for part, g in tw.groupby("part"):
+            n = len(set(g["registered_domain"]) & pool_doms)
+            log.info(
+                f"Taiwan {part} domains also in the pool: {n:,} of "
+                f"{g['registered_domain'].nunique():,}"
+            )
 
 
 def splits(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -127,8 +166,10 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     t0 = time.time()
     df = with_features(load_dataset())
+    print_balance(df)
     pool, hold = splits(df)
     pool["fold"] = domain_folds(pool["registered_domain"])
+    leak_checks(pool, hold)
     log.info(
         f"pool {len(pool):,} rows ({int(pool['label'].sum()):,} phishing), "
         f"holdout {len(hold):,} rows"
@@ -151,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     m_pool = fit_l0(pool, params)
     tests = {
         "holdout": hold,
-        "tw_scam": load_url_set(TW_SCAM, 1),
+        "tw_test": load_tw_test(),
         "tw_login": load_url_set(TW_LOGIN, 0),
     }
     test_rows = []
@@ -160,7 +201,11 @@ def main(argv: list[str] | None = None) -> int:
             test_rows.append(
                 t.assign(frame=name, s=m_pool.predict(t))[
                     ["frame", "url", "registered_domain", "label", "has_path", "s"]
-                    + [c for c in ("source", "institution_type") if c in t.columns]
+                    + [
+                        c
+                        for c in ("source", "part", "site_type", "institution_type")
+                        if c in t.columns
+                    ]
                 ]
             )
         else:

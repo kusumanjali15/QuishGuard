@@ -1,0 +1,2 @@
+# Keep the model byte-identical on every OS: its SHA-256 is checked at load time
+quishguard/models/*.txt -text

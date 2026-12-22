@@ -162,17 +162,9 @@ def test_sets(oof: pd.DataFrame, test: pd.DataFrame, n_boot: int) -> dict[str, A
         )
         hd["fpr_at_pool_1pct"] = float(flags(h, thr1)[y == 0].mean()) if (y == 0).any() else None
         out["mendeley_holdout"] = hd
-    sc = test[test["frame"] == "tw_scam"]
-    if len(sc):
-        d: dict[str, Any] = {"rows": len(sc), "note": "phishing only, mostly bare domains"}
-        for lvl, thr in (("1pct", thr1), ("0.1pct", thr01)):
-            d[f"recall_{lvl}"] = float(flags(sc, thr).mean())
-        d["recall_1pct_ci"] = boot_ci(sc, lambda x: float(flags(x, thr1).mean()), n_boot)
-        if "source" in sc.columns:
-            d["recall_1pct_by_source"] = {
-                str(k): float(flags(g, thr1).mean()) for k, g in sc.groupby("source")
-            }
-        out["taiwan_scam"] = d
+    tw = test[test["frame"] == "tw_test"]
+    if len(tw):
+        out["taiwan_test"] = taiwan(tw, oof, n_boot)
     lg = test[test["frame"] == "tw_login"]
     if len(lg):
         d = {"rows": len(lg), "note": "legitimate only; false alarms as counts"}
@@ -182,6 +174,54 @@ def test_sets(oof: pd.DataFrame, test: pd.DataFrame, n_boot: int) -> dict[str, A
             d[f"false_alarm_rate_{lvl}_ci95"] = clopper_pearson(k, len(lg))
         out["taiwan_login"] = d
     return out
+
+
+def taiwan(tw: pd.DataFrame, oof: pd.DataFrame, n_boot: int) -> dict[str, Any]:
+    """Taiwan test set: NPA 165 scam domains (bare) + held-out .tw Common Crawl pages.
+
+    Thresholds are the pool's per-stratum OOF thresholds (shipped rule); nothing is
+    tuned on this set. The two parts differ in path presence (scam rows are bare,
+    legitimate rows have paths), so AUC here partly measures that difference.
+    """
+    y = tw["label"].to_numpy()
+    scam, legit = tw[tw["label"] == 1], tw[tw["label"] == 0]
+    d: dict[str, Any] = {
+        "rows": len(tw),
+        "scam_rows": len(scam),
+        "legit_tw_rows": len(legit),
+        "share_with_path": {
+            "scam": float(scam["has_path"].mean()) if len(scam) else None,
+            "legit_tw": float(legit["has_path"].mean()) if len(legit) else None,
+        },
+        "auc": auc(tw["s"].to_numpy(), y),
+        "auc_ci": boot_ci(
+            tw, lambda x: auc(x["s"].to_numpy(), x["label"].to_numpy()), min(n_boot, 200)
+        ),
+        "note": "scam rows are bare domains and legitimate rows have paths: AUC partly "
+        "reflects path presence; read recall and FPR at the shipped thresholds first",
+    }
+    for lvl, fpr in (("1pct", 0.01), ("0.1pct", 0.001)):
+        thr = stratum_thr(oof, fpr)
+        d[f"recall_scam_{lvl}"] = float(flags(scam, thr).mean()) if len(scam) else None
+        d[f"fpr_legit_tw_{lvl}"] = float(flags(legit, thr).mean()) if len(legit) else None
+    thr1 = stratum_thr(oof, 0.01)
+    if len(scam):
+        d["recall_scam_1pct_ci"] = boot_ci(scam, lambda x: float(flags(x, thr1).mean()), n_boot)
+        if "site_type" in scam.columns:
+            d["recall_scam_1pct_by_site_type"] = {
+                str(k): {"n": len(g), "recall": float(flags(g, thr1).mean())}
+                for k, g in scam.groupby(scam["site_type"].fillna(""))
+            }
+        # scam alone, by stratum: every scam row is bare, so this is the bare threshold
+        d["recall_scam_1pct_bare_only"] = (
+            float(flags(scam[~scam["has_path"]], thr1).mean())
+            if (~scam["has_path"]).any()
+            else None
+        )
+    if len(legit):
+        k = int(flags(legit, thr1).sum())
+        d["fpr_legit_tw_1pct_ci95"] = clopper_pearson(k, len(legit))
+    return d
 
 
 def loso(oof: pd.DataFrame, cc: pd.DataFrame) -> dict[str, Any]:
@@ -274,12 +314,18 @@ def write_report(m: dict[str, Any]) -> None:
             f"{pct(h['recall_at_pool_fpr_1pct'])}.",
             "",
         ]
-    if "taiwan_scam" in t:
+    if "taiwan_test" in t:
+        g = t["taiwan_test"]
         L += [
-            "## Taiwan scam set (phishing only)",
+            "## Taiwan test set (separate from the main metrics)",
             "",
-            f"- {t['taiwan_scam']['rows']:,} rows; "
-            f"recall at 1% {pct(t['taiwan_scam']['recall_1pct'])}.",
+            f"- {g['scam_rows']:,} NPA 165 scam domains (all bare) + {g['legit_tw_rows']:,} "
+            "held-out `.tw` Common Crawl pages (never in training).",
+            f"- Recall on the scam domains at the 1% / 0.1% thresholds: "
+            f"{pct(g['recall_scam_1pct'])} / {pct(g['recall_scam_0.1pct'])}.",
+            f"- FPR on the held-out `.tw` pages at 1% / 0.1%: {pct(g['fpr_legit_tw_1pct'])} / "
+            f"{pct(g['fpr_legit_tw_0.1pct'])}.",
+            f"- ROC-AUC {g['auc']:.3f} (partly reflects bare vs path-bearing; see note).",
             "",
         ]
     if "taiwan_login" in t:

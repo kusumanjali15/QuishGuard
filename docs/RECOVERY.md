@@ -50,3 +50,31 @@ Because the data are downloaded again and the code was rewritten, a fresh run wi
 not reproduce the paper's numbers exactly (for example ROC-AUC 0.863 or 36.9% recall
 at 1% FPR). Report the new numbers from `docs/results.md`, and say which version of
 the data they come from.
+
+## First retraining run (December 2026): differences from the paper
+
+The first model trained on the rebuilt repository is **not comparable** with the
+numbers published in the paper (for example ROC-AUC 0.863 or 36.9% recall at 1% FPR).
+Report its numbers as a new run, with these differences stated:
+
+- **OpenPhish is missing.** Its `robots.txt` disallows our downloader, and the source
+  was skipped instead of worked around. The phishing side is PhishTank + PhiUSIIL
+  (plus Mendeley for the holdout).
+- **No allowlist.** `data/manual/allowlist.csv` is empty, so Taiwanese bank and
+  government links are scored by the model alone.
+- **No hand-verified login pages.** The 96 Taiwanese login pages were lost and not
+  re-verified, so there is no login false-alarm count.
+- **Common Crawl is a new, clustered sample.** It comes from one crawl
+  (`CC-MAIN-2026-47`) through the bulk index files, sampled by index block: each block
+  holds alphabetically adjacent domains, so pages arrive in clusters of similar sites
+  rather than spread evenly. About half the rows are `.tw` domains. Obvious error pages
+  are removed (`error`, `404`, `notfound` or `aspxerrorpath` in the path or query; plain
+  substring matching, so an ID containing `404` is removed as well).
+- **The Taiwan test set is rebuilt.** The scam side is the NPA 165 list (data.gov.tw
+  176455), which gives domain names only, so every scam row is a bare domain; domains
+  that also appear in PhishTank, PhiUSIIL, the full Tranco list or Common Crawl are
+  removed. The legitimate side is 20% of the `.tw` Common Crawl domains, held out of
+  training (seeded, grouped by domain). Because the scam rows are bare and the
+  legitimate rows have paths, the Taiwan AUC partly reflects path presence.
+- The paper's other Taiwan scam sources (fake-investment and TWNIC lists) were not
+  re-imported.

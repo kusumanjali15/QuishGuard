@@ -27,7 +27,8 @@ DATASET = OPEN / "urls_labeled.csv"
 MODELS = ROOT / "quishguard" / "models"
 DOCS = ROOT / "docs"
 
-TW_SCAM = MANUAL / "tw_scam.csv"  # url[, source]          phishing only
+TW_SCAM = MANUAL / "tw_scam.csv"  # url[, source]          phishing only (raw import)
+TW_TEST = OPEN / "tw_test.csv"  # Taiwan test set built by build_dataset.py (scam + legit_tw)
 TW_LOGIN = MANUAL / "tw_login_verified.csv"  # url[, institution_type]  legitimate only
 HOLDOUT_SOURCE = "mendeley"
 LOSO_SOURCE = "commoncrawl"
@@ -95,6 +96,19 @@ def _join(df: pd.DataFrame, f: pd.DataFrame) -> pd.DataFrame:
     base = df.reset_index(drop=True)
     f = f.reset_index(drop=True).drop(columns=[c for c in f.columns if c in base.columns])
     return pd.concat([base, f], axis=1)
+
+
+def load_tw_test() -> pd.DataFrame:
+    """The Taiwan test set (``label`` and ``part`` per row) with features."""
+    from quishguard.features.lexical import features_frame
+
+    if not TW_TEST.exists():
+        return pd.DataFrame()
+    df = pd.read_csv(TW_TEST, dtype={"url": str, "registered_domain": str, "site_type": str})
+    df["label"] = df["label"].astype(int)
+    f = features_frame(df["url"])
+    df["has_path"] = f["has_path"].astype(bool).to_numpy()
+    return _join(df, f)
 
 
 def load_url_set(path: Path, label: int) -> pd.DataFrame:
